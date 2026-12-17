@@ -1,6 +1,6 @@
 {
   "name": "decky-pip",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A plugin for viewing you favorite streams in-game",
   "type": "module",
   "scripts": {
@@ -27,7 +27,7 @@
   "homepage": "https://github.com/rossimo/decky-pip#readme",
   "devDependencies": {
     "@decky/rollup": "^1.0.1",
-    "@decky/ui": "^4.9.0",
+    "@decky/ui": "^5.0.4",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
     "@types/webpack": "^5.28.5",
