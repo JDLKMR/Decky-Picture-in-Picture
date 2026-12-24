@@ -1,7 +1,7 @@
 {
-  "name": "decky-pip",
-  "version": "1.0.3",
-  "description": "A plugin for viewing you favorite streams in-game",
+  "name": "picture-in-picture",
+  "version": "1.1.0",
+  "description": "A plugin for viewing your favorite streams in-game",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rossimo/decky-pip.git"
+    "url": "git+https://github.com/JDLKMR/Decky-Picture-in-Picture.git"
   },
   "keywords": [
     "decky",

@@ -4,13 +4,9 @@ import { ModalRootProps } from "@decky/ui";
 
 import { State, GlobalContext } from "./globalState";
 
-interface ModalContext extends ModalRootProps {
-    value: StateManager<State>
-}
-
-export const modalWithState = (Component: React.FC<ModalRootProps>) => {
-    return ({ value, ...props }: ModalContext) =>
+export const modalWithState = <P extends ModalRootProps>(Component: React.FC<P>) => {
+    return ({ value, ...props }: P & { value: StateManager<State> }) =>
         <GlobalContext.Provider value={value}>
-            <Component {...props} />
+            <Component {...(props as unknown as P)} />
         </GlobalContext.Provider>;
 }

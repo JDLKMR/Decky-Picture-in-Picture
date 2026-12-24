@@ -5,12 +5,19 @@ import {
     getGamepadNavigationTrees,
 } from "@decky/ui";
 import isEqual from "lodash/isEqual";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useGlobalState } from "./globalState";
 import { intersectRectangles } from "./geometry";
 import { UIComposition, useUIComposition } from "./useUIComposition";
-import { PICTURE_HEIGHT, PICTURE_WIDTH, Position, SCREEN_HEIGHT, SCREEN_WIDTH, ViewMode } from "./util";
+import {
+    BASE_SCREEN_HEIGHT,
+    BASE_SCREEN_WIDTH,
+    getScreenSize,
+    PICTURE_ASPECT,
+    PICTURE_WIDTH_RATIO,
+    ViewMode
+} from "./util";
 
 const setPipOpacity = callable<[opacity: number, url: string], void>("set_opacity");
 
@@ -22,9 +29,10 @@ interface BrowserProps {
     y: number
     width: number
     height: number
+    reload: number
 }
 
-const Browser = ({ url, opacity, visible, x, y, width, height }: BrowserProps) => {
+const Browser = ({ url, opacity, visible, x, y, width, height, reload }: BrowserProps) => {
     useUIComposition(UIComposition.Notification);
 
     const [{ browser, view }] = useState<{ browser: any, view: any }>(() => {
@@ -48,6 +56,17 @@ const Browser = ({ url, opacity, visible, x, y, width, height }: BrowserProps) =
         view.LoadURL(url);
     }, [url]);
 
+    // only reload on a new request, not when the viewer first opens
+    const handledReload = useRef(reload);
+    useEffect(() => {
+        if (reload === handledReload.current) return;
+        handledReload.current = reload;
+
+        // Reload() keeps whatever page you've browsed to
+        if (typeof view.Reload === 'function') view.Reload();
+        else view.LoadURL(url);
+    }, [reload]);
+
     useEffect(() => {
         browser.SetBounds(x, y, width, height);
     }, [x, y, width, height]);
@@ -68,6 +87,8 @@ const Browser = ({ url, opacity, visible, x, y, width, height }: BrowserProps) =
 }
 
 const getBounds = (document: any) => {
+    if (!document?.defaultView) return null;
+
     return {
         x: document?.defaultView?.screenLeft,
         y: document?.defaultView?.screenTop,
@@ -76,7 +97,9 @@ const getBounds = (document: any) => {
     };
 }
 
-const getDeckComponentBounds = () => {
+const getDeckComponentBounds = (screenSize: string) => {
+    const screen = getScreenSize(screenSize);
+    const keyboardHeight = 240 * screen.height / BASE_SCREEN_HEIGHT;
     const trees = getGamepadNavigationTrees();
 
     const nav = trees.find((tree: any) => tree?.id === 'MainNavMenuContainer')?.m_Root?.m_element?.ownerDocument.defaultView ?? null
@@ -98,57 +121,66 @@ const getDeckComponentBounds = () => {
         ? null
         : {
             x: 0,
-            y: SCREEN_HEIGHT - 240,
-            width: SCREEN_WIDTH,
-            height: 240
+            y: screen.height - keyboardHeight,
+            width: screen.width,
+            height: keyboardHeight
         };
 
     return {
+        screen,
         nav: navBounds,
         qam: qamBounds,
         virtualKeyboard: virtualKeyboardBounds,
     }
 }
 
-const useDeckComponentBounds = () => {
-    const [state, setState] = useState(getDeckComponentBounds());
+const useDeckComponentBounds = (screenSize: string) => {
+    const [state, setState] = useState(() => getDeckComponentBounds(screenSize));
 
     useEffect(() => {
-        const interval = setInterval(() => {
-            setState(current => {
-                const next = getDeckComponentBounds();
-                return isEqual(next, current)
-                    ? current
-                    : next;
-            });
-        }, 250);
+        const update = () => setState(current => {
+            const next = getDeckComponentBounds(screenSize);
+            return isEqual(next, current)
+                ? current
+                : next;
+        });
+
+        update();
+        const interval = setInterval(update, 250);
 
         return () => clearInterval(interval);
-    }, []);
+    }, [screenSize]);
 
     return state;
 }
 
 export const Pip = () => {
-    const { nav, qam, virtualKeyboard } = useDeckComponentBounds();
-    const [{ viewMode, position, size, url, visible, opacity, ...settings }] = useGlobalState();
+    const [{ viewMode, posX, posY, size, url, visible, opacity, reload, screenSize, ...settings }] = useGlobalState();
+    const { screen, nav, qam, virtualKeyboard } = useDeckComponentBounds(screenSize);
 
-    const pictureWidth = PICTURE_WIDTH * size;
-    const pictureHeight = PICTURE_HEIGHT * size;
+    // size scales the whole window, width then stretches or narrows it
+    const baseWidth = screen.width * PICTURE_WIDTH_RATIO * size;
+    let pictureWidth = baseWidth * settings.width;
+    let pictureHeight = baseWidth / PICTURE_ASPECT;
+    const screenScale = screen.width / BASE_SCREEN_WIDTH;
+
+    useEffect(() => {
+        console.log(`PiP: screen size ${screen.width}x${screen.height}`);
+    }, [screen.width, screen.height]);
 
     const availableBounds = [{
         x: 0,
         y: 0,
-        width: SCREEN_WIDTH,
-        height: SCREEN_HEIGHT
+        width: screen.width,
+        height: screen.height
     }];
 
     if (nav) {
         availableBounds.push({
             x: nav.width,
             y: 0,
-            width: SCREEN_WIDTH - nav.width,
-            height: SCREEN_HEIGHT
+            width: screen.width - nav.width,
+            height: screen.height
         });
     }
 
@@ -156,8 +188,8 @@ export const Pip = () => {
         availableBounds.push({
             x: 0,
             y: 0,
-            width: SCREEN_WIDTH - qam.width,
-            height: SCREEN_HEIGHT
+            width: screen.width - qam.width,
+            height: screen.height
         });
     }
 
@@ -165,21 +197,21 @@ export const Pip = () => {
         availableBounds.push({
             x: 0,
             y: 0,
-            width: SCREEN_WIDTH,
-            height: SCREEN_HEIGHT - virtualKeyboard.height
+            width: screen.width,
+            height: screen.height - virtualKeyboard.height
         });
     }
 
     const bounds = intersectRectangles(availableBounds) ?? {
         x: 0,
         y: 0,
-        width: SCREEN_WIDTH,
-        height: SCREEN_HEIGHT
+        width: screen.width,
+        height: screen.height
     };
 
-    const margin = viewMode == ViewMode.Expand
+    const margin = screenScale * (viewMode == ViewMode.Expand
         ? 30
-        : settings.margin;
+        : settings.margin);
 
     bounds.x += margin;
     bounds.y += margin;
@@ -192,35 +224,12 @@ export const Pip = () => {
         } break;
 
         case ViewMode.Picture: {
-            switch (position) {
-                case Position.Top: {
-                    bounds.x += bounds.width / 2 - pictureWidth / 2;
-                } break;
-                case Position.TopRight: {
-                    bounds.x += bounds.width - pictureWidth;
-                } break;
-                case Position.Right: {
-                    bounds.x += bounds.width - pictureWidth;
-                    bounds.y += bounds.height / 2 - pictureHeight / 2;
-                } break;
-                case Position.BottomRight: {
-                    bounds.x += bounds.width - pictureWidth;
-                    bounds.y += bounds.height - pictureHeight;
-                } break;
-                case Position.Bottom: {
-                    bounds.x += bounds.width / 2 - pictureWidth / 2;
-                    bounds.y += bounds.height - pictureHeight;
-                } break;
-                case Position.BottomLeft: {
-                    bounds.y += bounds.height - pictureHeight;
-                } break;
-                case Position.Left: {
-                    bounds.y += bounds.height / 2 - pictureHeight / 2;
-                } break;
-                case Position.TopLeft: {
-                    // do nothing, screen is calculated initially to top left
-                } break;
-            }
+            // a wide window mustn't spill past the space beside the menus
+            pictureWidth = Math.min(pictureWidth, bounds.width);
+            pictureHeight = Math.min(pictureHeight, bounds.height);
+
+            bounds.x += (bounds.width - pictureWidth) * posX / 100;
+            bounds.y += (bounds.height - pictureHeight) * posY / 100;
 
             bounds.width = pictureWidth;
             bounds.height = pictureHeight;
@@ -231,6 +240,7 @@ export const Pip = () => {
         url={url}
         opacity={opacity}
         visible={visible}
+        reload={reload}
         {...bounds} />;
 }
 

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from urllib.parse import urlparse
 
 import aiohttp
@@ -20,6 +21,10 @@ IGNORED_PREFIXES = (
 STYLE_ID = "__decky_pip_opacity"
 
 
+def _settings_file() -> str:
+    return os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
+
+
 def _site(url: str) -> str:
     host = (urlparse(url).hostname or "").lower()
     return ".".join(host.split(".")[-2:])
@@ -27,6 +32,7 @@ def _site(url: str) -> str:
 
 def _apply_script(percent: int) -> str:
     return """(function () {
+  if (window !== window.top) return;
   var css = 'html{opacity:%s !important;background:transparent !important}';
   function apply() {
     var parent = document.head || document.documentElement;
@@ -65,6 +71,21 @@ class Plugin:
         self.opacity = max(10, min(100, int(opacity)))
         self.url = url or ""
         self.wake.set()
+
+    async def load_settings(self):
+        try:
+            with open(_settings_file()) as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+
+    async def save_settings(self, settings: dict):
+        path = _settings_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        # write then swap, so a crash can't leave half a file
+        with open(path + ".tmp", "w") as f:
+            json.dump(settings, f, indent=2)
+        os.replace(path + ".tmp", path)
 
     # ---- background worker ------------------------------------------------
 
@@ -111,6 +132,8 @@ class Plugin:
                 return None
             ws = await http.ws_connect(target["webSocketDebuggerUrl"], max_msg_size=0)
             session = {"ws": ws, "target_id": target["id"], "script_id": None, "applied": None, "n": 0}
+            # without this Chromium doesn't run the new-document script after a reload
+            await self._rpc(session, "Page.enable")
             await self._rpc(session, "Emulation.setDefaultBackgroundColorOverride",
                             {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
 
@@ -123,6 +146,12 @@ class Plugin:
             session["script_id"] = res.get("identifier")
             await self._rpc(session, "Runtime.evaluate", {"expression": source})
             session["applied"] = want
+        else:
+            # safety net in case a reload or navigation dropped the style
+            try:
+                await self._rpc(session, "Runtime.evaluate", {"expression": _apply_script(want)})
+            except RuntimeError:
+                pass  # page is mid-navigation; the next tick retries
 
         return session
 

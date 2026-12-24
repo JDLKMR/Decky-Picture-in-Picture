@@ -1,21 +1,23 @@
 import {
     PanelSection,
     PanelSectionRow,
-    DropdownItem,
     SliderField,
     showModal,
     ButtonItem,
-    ToggleField
+    ToggleField,
+    DialogButton,
+    Focusable
 } from "@decky/ui";
 import { useEffect } from "react";
-import { FaEdit } from "react-icons/fa";
 
-import { Position, ViewMode } from "./util";
+import { describeScreen, getScreenSize, Position, PRESETS, ViewMode } from "./util";
 import { useGlobalState } from "./globalState";
-import { UrlModalWithState } from "./urlModal";
+import { RemoveUrlModalWithState, UrlModalWithState } from "./urlModal";
+import { shortUrl } from "./urls";
+import { PipDropdown } from "./dropdown";
 
 export const Settings = () => {
-    const [{ viewMode, position, margin, url, size, opacity }, setGlobalState, stateContext] = useGlobalState();
+    const [{ viewMode, posX, posY, margin, url, urls, size, width, screenSize, opacity }, setGlobalState, stateContext] = useGlobalState();
 
     useEffect(() => {
         // Opening the menu only makes an already-open PiP visible again;
@@ -37,6 +39,19 @@ export const Settings = () => {
         { label: 'Left', data: Position.Left },
     ];
 
+    // no match means the sliders have moved it off every preset
+    const preset = positionOptions.find(({ data }) =>
+        PRESETS[data][0] === posX && PRESETS[data][1] === posY)?.data;
+
+    const detected = getScreenSize();
+    const screenOptions = [
+        { label: `Auto (${detected.width}×${detected.height})`, data: 'auto' },
+        ...['854x534', '1280x720', '1536x864', '1920x1080', '2560x1440'].map(data =>
+            ({ label: data.replace('x', '×'), data }))
+    ];
+
+    const urlButtonStyle = { flex: 1, minWidth: 0, padding: '10px 0' };
+
     return <>
         <PanelSection>
             {viewMode == ViewMode.Closed && <>
@@ -54,18 +69,46 @@ export const Settings = () => {
             </>}
             {viewMode != ViewMode.Closed && <>
                 <PanelSectionRow>
-                    <ButtonItem
-                        label='Address'
+                    <PipDropdown
+                        title='Address'
                         layout="below"
-                        onClick={() => showModal(<UrlModalWithState value={stateContext} />)}>
-                        <div style={{ display: 'flex' }}>
-                            <FaEdit />
-                            &nbsp;&nbsp;
-                            <div style={{ maxWidth: 180, textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                                {url}
-                            </div>
-                        </div>
+                        bottomSeparator="none"
+                        state={stateContext}
+                        selected={url}
+                        options={urls.map(u => ({ label: shortUrl(u), data: u }))}
+                        onChange={url => setGlobalState(state => ({ ...state, url }))} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <ButtonItem
+                        layout="below"
+                        bottomSeparator="none"
+                        onClick={() => setGlobalState(state => ({
+                            ...state,
+                            visible: true,
+                            reload: state.reload + 1
+                        }))}>
+                        Refresh
                     </ButtonItem>
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <Focusable style={{ display: 'flex', gap: 8 }} flow-children="horizontal">
+                        <DialogButton
+                            style={urlButtonStyle}
+                            onClick={() => showModal(<UrlModalWithState mode='add' value={stateContext} />)}>
+                            Add
+                        </DialogButton>
+                        <DialogButton
+                            style={urlButtonStyle}
+                            onClick={() => showModal(<UrlModalWithState mode='edit' value={stateContext} />)}>
+                            Edit
+                        </DialogButton>
+                        <DialogButton
+                            style={urlButtonStyle}
+                            disabled={urls.length < 2}
+                            onClick={() => showModal(<RemoveUrlModalWithState value={stateContext} />)}>
+                            Remove
+                        </DialogButton>
+                    </Focusable>
                 </PanelSectionRow>
                 <PanelSectionRow>
                     <ToggleField
@@ -101,44 +144,86 @@ export const Settings = () => {
             </>}
             {viewMode == ViewMode.Picture && <>
                 <PanelSectionRow>
-                    <DropdownItem
-                        label='View'
-                        selectedOption={position}
-                        rgOptions={positionOptions}
-                        onMenuOpened={() =>
+                    <PipDropdown
+                        title='View'
+                        layout="below"
+                        state={stateContext}
+                        selected={preset}
+                        options={positionOptions}
+                        onChange={position => setGlobalState(state => ({
+                            ...state,
+                            posX: PRESETS[position!][0],
+                            posY: PRESETS[position!][1],
+                            viewMode: ViewMode.Picture
+                        }))} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <SliderField
+                        label='Horizontal position'
+                        value={posX}
+                        onChange={posX =>
                             setGlobalState(state => ({
                                 ...state,
-                                visible: false
-                            }))}
-                        onChange={option =>
-                            setGlobalState(state => ({
-                                ...state,
+                                posX,
                                 visible: true,
-                                position: option.data,
                                 viewMode: ViewMode.Picture
-                            }))} />
+                            }))}
+                        min={0}
+                        max={100}
+                        step={2}
+                        showValue={true}
+                        valueSuffix='%' />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <SliderField
+                        label='Vertical position'
+                        value={posY}
+                        onChange={posY =>
+                            setGlobalState(state => ({
+                                ...state,
+                                posY,
+                                visible: true,
+                                viewMode: ViewMode.Picture
+                            }))}
+                        min={0}
+                        max={100}
+                        step={2}
+                        showValue={true}
+                        valueSuffix='%' />
                 </PanelSectionRow>
                 <PanelSectionRow>
                     <SliderField
                         label='Size'
-                        value={size}
-                        onChange={size =>
+                        value={Math.round(size * 100)}
+                        onChange={percent =>
                             setGlobalState(state => ({
                                 ...state,
-                                size,
+                                size: percent / 100,
                                 visible: true,
                                 viewMode: ViewMode.Picture
                             }))}
-                        min={0.70}
-                        max={1.30}
-                        step={0.15}
-                        notchCount={3}
-                        notchTicksVisible={true}
-                        notchLabels={[
-                            { label: "S", notchIndex: 0, value: 0.70 },
-                            { label: "M", notchIndex: 1, value: 1 },
-                            { label: "L", notchIndex: 2, value: 1.30 }
-                        ]} />
+                        min={30}
+                        max={130}
+                        step={5}
+                        showValue={true}
+                        valueSuffix='%' />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <SliderField
+                        label='Width'
+                        value={Math.round(width * 100)}
+                        onChange={percent =>
+                            setGlobalState(state => ({
+                                ...state,
+                                width: percent / 100,
+                                visible: true,
+                                viewMode: ViewMode.Picture
+                            }))}
+                        min={50}
+                        max={150}
+                        step={5}
+                        showValue={true}
+                        valueSuffix='%' />
                 </PanelSectionRow>
                 <PanelSectionRow>
                     <SliderField
@@ -161,6 +246,18 @@ export const Settings = () => {
                             { label: "M", notchIndex: 1, value: 30 },
                             { label: "L", notchIndex: 2, value: 60 },
                         ]} />
+                </PanelSectionRow>
+            </>}
+            {viewMode != ViewMode.Closed && <>
+                <PanelSectionRow>
+                    <PipDropdown
+                        title='Screen size'
+                        layout="below"
+                        description={describeScreen()}
+                        state={stateContext}
+                        selected={screenSize}
+                        options={screenOptions}
+                        onChange={screenSize => setGlobalState(state => ({ ...state, screenSize }))} />
                 </PanelSectionRow>
             </>}
             {viewMode != ViewMode.Closed && <>

@@ -1,17 +1,22 @@
 import { StateManager } from 'cotton-box';
 import { useContext, createContext } from 'react';
 
-import { Position, ViewMode } from './util';
+import { ViewMode } from './util';
 import { useStateValue } from 'cotton-box-react';
 
 export interface State {
     viewMode: ViewMode,
-    position: Position
+    posX: number
+    posY: number
     visible: boolean
     margin: number
     size: number
+    width: number
+    screenSize: string
     opacity: number
     url: string
+    urls: string[]
+    reload: number
 }
 
 export const GlobalContext = createContext(new StateManager<State>({} as State));

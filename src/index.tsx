@@ -1,30 +1,23 @@
-import merge from 'lodash/merge'
 import { FaTv } from "react-icons/fa";
 import { StateManager } from "cotton-box";
-import { quickAccessMenuClasses } from "@decky/ui";
 import { definePlugin, routerHook, } from "@decky/api";
 
 import { PipOuter } from "./pip";
 import { Settings } from "./settings";
-import { Position, ViewMode } from "./util";
+import { Title } from "./title";
+import { fromSaved, persist } from "./storage";
+import { ViewMode } from "./util";
 import { State, GlobalContext } from "./globalState";
 
 export default definePlugin(() => {
-    const state = new StateManager<State>(merge<Partial<State>, State, Partial<State>>(
-        {},
-        {
-            viewMode: ViewMode.Closed,
-            visible: true,
-            position: Position.TopRight,
-            margin: 30,
-            size: 1,
-            opacity: 100,
-            url: "https://netflix.com"
-        },
-        JSON.parse(localStorage.getItem('pip') ?? '{}')));
+    const state = new StateManager<State>({
+        ...fromSaved({}),
+        viewMode: ViewMode.Closed,
+        visible: true,
+        reload: 0
+    });
 
-    state.watch(({ position, margin, size, opacity, url }) =>
-        localStorage.setItem('pip', JSON.stringify({ position, margin, size, opacity, url })));
+    persist(state).catch(e => console.warn("PiP: unable to load settings", e));
 
     routerHook.addGlobalComponent("PictureInPicture", () => {
         return <GlobalContext.Provider value={state}>
@@ -33,8 +26,8 @@ export default definePlugin(() => {
     });
 
     return {
-        name: "Picture in Picture",
-        titleView: <div className={quickAccessMenuClasses.Title}>Picture in Picture</div>,
+        name: "Picture-in-Picture",
+        titleView: <Title />,
         icon: <FaTv />,
         content:
             <GlobalContext.Provider value={state}>
