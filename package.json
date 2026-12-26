@@ -1,6 +1,6 @@
 {
   "name": "picture-in-picture",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "A plugin for viewing your favorite streams in-game",
   "type": "module",
   "scripts": {

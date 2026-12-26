@@ -12,10 +12,34 @@ const mainWindow = (): Window | undefined =>
     (Router.WindowStore?.GamepadUIMainWindowInstance as any)?.BrowserWindow;
 
 // kept so that a momentary empty reading doesn't drop us back to the Deck's size
-let lastReading: { width: number, height: number } | undefined;
+let lastReading: { width: number, height: number, ratio: number } | undefined;
+
+// Physical pixels per SetBounds unit, measured from the PiP page itself. Steam
+// doesn't always use the same scale here as it does for its own window.
+let viewScale: number | undefined;
+
+export const setViewScale = (scale: number) => {
+    if (!(scale >= 0.25 && scale <= 4)) return;
+    // ignore rounding noise so the window doesn't creep
+    if (viewScale && Math.abs(scale / viewScale - 1) < 0.02) return;
+    console.log(`PiP: view scale ${scale.toFixed(3)}`);
+    viewScale = scale;
+}
+
+const readWindow = () => {
+    const window = mainWindow();
+    if (window?.innerWidth && window?.innerHeight) {
+        lastReading = {
+            width: window.innerWidth,
+            height: window.innerHeight,
+            ratio: window.devicePixelRatio || 1
+        };
+    }
+    return lastReading;
+}
 
 /**
- * Size of the screen PiP is positioned on. `override` is either 'auto'
+ * Size of the screen in the units SetBounds uses. `override` is either 'auto'
  * or a fixed "WIDTHxHEIGHT" picked by the user.
  */
 export const getScreenSize = (override = 'auto') => {
@@ -24,19 +48,31 @@ export const getScreenSize = (override = 'auto') => {
         return { width, height };
     }
 
-    const window = mainWindow();
-    if (window?.innerWidth && window?.innerHeight) {
-        lastReading = { width: window.innerWidth, height: window.innerHeight };
-    }
+    const reading = readWindow();
+    if (!reading) return { width: BASE_SCREEN_WIDTH, height: BASE_SCREEN_HEIGHT };
 
-    return lastReading ?? { width: BASE_SCREEN_WIDTH, height: BASE_SCREEN_HEIGHT };
+    // until the view has been measured, assume it shares the window's scale
+    const factor = viewScale ? reading.ratio / viewScale : 1;
+    return {
+        width: Math.round(reading.width * factor),
+        height: Math.round(reading.height * factor)
+    };
+}
+
+/** How much of the screen's width another Steam window (a side menu) covers. */
+export const widthFraction = (outerWidth: number) => {
+    const window = mainWindow();
+    const full = window?.outerWidth || window?.innerWidth || BASE_SCREEN_WIDTH;
+    return Math.min(outerWidth / full, 1);
 }
 
 /** Raw readings, shown in settings to help track down bad detection. */
 export const describeScreen = () => {
     const window = mainWindow();
-    return `Window reads ${window?.innerWidth}×${window?.innerHeight}, `
-        + `display reads ${window?.screen?.width}×${window?.screen?.height}`;
+    return `Window reads ${window?.innerWidth}×${window?.innerHeight} `
+        + `at ${window?.devicePixelRatio?.toFixed(2)}x, `
+        + `display reads ${window?.screen?.width}×${window?.screen?.height}, `
+        + `PiP scale ${viewScale?.toFixed(2) ?? 'not measured'}`;
 }
 
 export enum ViewMode {

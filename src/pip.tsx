@@ -16,10 +16,15 @@ import {
     getScreenSize,
     PICTURE_ASPECT,
     PICTURE_WIDTH_RATIO,
-    ViewMode
+    setViewScale,
+    ViewMode,
+    widthFraction
 } from "./util";
 
 const setPipOpacity = callable<[opacity: number, url: string], void>("set_opacity");
+
+const measureView = callable<[url: string, width: number, height: number],
+    { width: number, height: number } | null>("measure_view");
 
 interface BrowserProps {
     url: string
@@ -70,6 +75,40 @@ const Browser = ({ url, opacity, visible, x, y, width, height, reload }: Browser
     useEffect(() => {
         browser.SetBounds(x, y, width, height);
     }, [x, y, width, height]);
+
+    // compare the size we asked for with the size the page actually got
+    useEffect(() => {
+        if (!visible) return;
+
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout>;
+        let previous = 0;
+
+        const measure = async () => {
+            let delay = 1000;
+            try {
+                const size = await measureView(url, width, height);
+                if (cancelled) return;
+                const scale = size ? size.width / width : 0;
+                // two matching readings, so a half-finished resize isn't used
+                if (scale && Math.abs(scale - previous) < 0.02 * scale) {
+                    setViewScale(scale);
+                    delay = 3000;
+                }
+                previous = scale;
+            } catch (e) {
+                console.warn("PiP: unable to measure the view", e);
+            }
+            if (!cancelled) timer = setTimeout(measure, delay);
+        };
+
+        timer = setTimeout(measure, 1000);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [url, visible, width, height]);
 
     useEffect(() => {
         setPipOpacity(opacity, url).catch(e => console.warn("PiP: unable to set opacity", e));
@@ -168,6 +207,9 @@ export const Pip = () => {
         console.log(`PiP: screen size ${screen.width}x${screen.height}`);
     }, [screen.width, screen.height]);
 
+    const navWidth = nav ? screen.width * widthFraction(nav.width) : 0;
+    const qamWidth = qam ? screen.width * widthFraction(qam.width) : 0;
+
     const availableBounds = [{
         x: 0,
         y: 0,
@@ -177,9 +219,9 @@ export const Pip = () => {
 
     if (nav) {
         availableBounds.push({
-            x: nav.width,
+            x: navWidth,
             y: 0,
-            width: screen.width - nav.width,
+            width: screen.width - navWidth,
             height: screen.height
         });
     }
@@ -188,7 +230,7 @@ export const Pip = () => {
         availableBounds.push({
             x: 0,
             y: 0,
-            width: screen.width - qam.width,
+            width: screen.width - qamWidth,
             height: screen.height
         });
     }

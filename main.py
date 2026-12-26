@@ -87,6 +87,33 @@ class Plugin:
             json.dump(settings, f, indent=2)
         os.replace(path + ".tmp", path)
 
+    async def measure_view(self, url: str, width: float, height: float):
+        """Physical pixel size of the PiP page, or None if it can't be found."""
+        if width <= 0 or height <= 0:
+            return None
+        site = _site(url)
+        try:
+            async with aiohttp.ClientSession() as http:
+                pages = self._pages(await self._targets(http))
+                # the PiP's own site first; Steam's web pages only if asked for
+                pages = [t for t in pages
+                         if _site(t.get("url", "")) == site
+                         or _site(t.get("url", "")) not in ("steampowered.com", "steamcommunity.com")]
+                pages.sort(key=lambda t: _site(t.get("url", "")) != site)
+                for target in pages:
+                    async with http.ws_connect(target["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+                        res = await self._rpc({"ws": ws, "n": 0}, "Runtime.evaluate", {
+                            "expression": "[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]",
+                            "returnByValue": True,
+                        })
+                    w, h = res.get("result", {}).get("value") or (0, 0)
+                    # the same shape as what we asked for means it's our view
+                    if w and h and abs((w / h) / (width / height) - 1) < 0.02:
+                        return {"width": w, "height": h}
+        except Exception as e:
+            decky.logger.warning(f"pip measure: {e!r}")
+        return None
+
     # ---- background worker ------------------------------------------------
 
     async def _run(self):
@@ -159,13 +186,16 @@ class Plugin:
         async with http.get(CDP_LIST_URL, timeout=aiohttp.ClientTimeout(total=3)) as resp:
             return await resp.json(content_type=None)
 
-    def _pick(self, targets):
-        pages = [
+    def _pages(self, targets):
+        return [
             t for t in targets
             if t.get("type") == "page"
             and t.get("webSocketDebuggerUrl")
             and not t.get("url", "").startswith(IGNORED_PREFIXES)
         ]
+
+    def _pick(self, targets):
+        pages = self._pages(targets)
         site = _site(self.url)
         if site:
             matches = [t for t in pages if _site(t.get("url", "")) == site]
