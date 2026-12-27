@@ -16,15 +16,10 @@ import {
     getScreenSize,
     PICTURE_ASPECT,
     PICTURE_WIDTH_RATIO,
-    setViewScale,
-    ViewMode,
-    widthFraction
+    ViewMode
 } from "./util";
 
 const setPipOpacity = callable<[opacity: number, url: string], void>("set_opacity");
-
-const measureView = callable<[url: string, width: number, height: number],
-    { width: number, height: number } | null>("measure_view");
 
 interface BrowserProps {
     url: string
@@ -76,40 +71,6 @@ const Browser = ({ url, opacity, visible, x, y, width, height, reload }: Browser
         browser.SetBounds(x, y, width, height);
     }, [x, y, width, height]);
 
-    // compare the size we asked for with the size the page actually got
-    useEffect(() => {
-        if (!visible) return;
-
-        let cancelled = false;
-        let timer: ReturnType<typeof setTimeout>;
-        let previous = 0;
-
-        const measure = async () => {
-            let delay = 1000;
-            try {
-                const size = await measureView(url, width, height);
-                if (cancelled) return;
-                const scale = size ? size.width / width : 0;
-                // two matching readings, so a half-finished resize isn't used
-                if (scale && Math.abs(scale - previous) < 0.02 * scale) {
-                    setViewScale(scale);
-                    delay = 3000;
-                }
-                previous = scale;
-            } catch (e) {
-                console.warn("PiP: unable to measure the view", e);
-            }
-            if (!cancelled) timer = setTimeout(measure, delay);
-        };
-
-        timer = setTimeout(measure, 1000);
-
-        return () => {
-            cancelled = true;
-            clearTimeout(timer);
-        };
-    }, [url, visible, width, height]);
-
     useEffect(() => {
         setPipOpacity(opacity, url).catch(e => console.warn("PiP: unable to set opacity", e));
     }, [opacity, url]);
@@ -136,6 +97,18 @@ const getBounds = (document: any) => {
     };
 }
 
+// Ask Steam directly: the keyboard's navigation tree stays registered after
+// it closes, so finding the tree doesn't mean the keyboard is on screen.
+const isKeyboardShowing = () => {
+    const store: any = Router.WindowStore;
+    const windows: any[] = [store?.GamepadUIMainWindowInstance, ...(store?.SteamUIWindows ?? [])];
+
+    return windows.some(instance => {
+        const manager = instance?.m_VirtualKeyboardManager ?? instance?.VirtualKeyboardManager;
+        return !!manager?.IsShowingVirtualKeyboard?.Value;
+    });
+}
+
 const getDeckComponentBounds = (screenSize: string) => {
     const screen = getScreenSize(screenSize);
     const keyboardHeight = 240 * screen.height / BASE_SCREEN_HEIGHT;
@@ -153,17 +126,14 @@ const getDeckComponentBounds = (screenSize: string) => {
         ? null
         : getBounds(qam?.document);
 
-    const virtualKeyboard = trees.find((tree: any) => tree?.id === 'virtual keyboard')?.m_Root?.m_element?.ownerDocument.defaultView ?? null
-    const virtualKeyboardHidden = !virtualKeyboard;
-    // this is a guess, gotta figure out how to inspect to keyboard DOM
-    const virtualKeyboardBounds = virtualKeyboardHidden
-        ? null
-        : {
+    const virtualKeyboardBounds = isKeyboardShowing()
+        ? {
             x: 0,
             y: screen.height - keyboardHeight,
             width: screen.width,
             height: keyboardHeight
-        };
+        }
+        : null;
 
     return {
         screen,
@@ -207,9 +177,6 @@ export const Pip = () => {
         console.log(`PiP: screen size ${screen.width}x${screen.height}`);
     }, [screen.width, screen.height]);
 
-    const navWidth = nav ? screen.width * widthFraction(nav.width) : 0;
-    const qamWidth = qam ? screen.width * widthFraction(qam.width) : 0;
-
     const availableBounds = [{
         x: 0,
         y: 0,
@@ -219,9 +186,9 @@ export const Pip = () => {
 
     if (nav) {
         availableBounds.push({
-            x: navWidth,
+            x: nav.width,
             y: 0,
-            width: screen.width - navWidth,
+            width: screen.width - nav.width,
             height: screen.height
         });
     }
@@ -230,7 +197,7 @@ export const Pip = () => {
         availableBounds.push({
             x: 0,
             y: 0,
-            width: screen.width - qamWidth,
+            width: screen.width - qam.width,
             height: screen.height
         });
     }
