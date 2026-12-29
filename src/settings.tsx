@@ -8,9 +8,10 @@ import {
     DialogButton,
     Focusable
 } from "@decky/ui";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { describeScreen, getScreenSize, Position, PRESETS, ViewMode } from "./util";
+import { holdPanelAtTop } from "./scroll";
 import { useGlobalState } from "./globalState";
 import { RemoveUrlModalWithState, UrlModalWithState } from "./urlModal";
 import { shortUrl } from "./urls";
@@ -18,6 +19,10 @@ import { PipDropdown } from "./dropdown";
 
 export const Settings = () => {
     const [{ viewMode, posX, posY, margin, url, urls, size, width, screenSize, opacity }, setGlobalState, stateContext] = useGlobalState();
+
+    // Opened from the plugin list: start at the top. Reopening the menu keeps your place.
+    const topRef = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => holdPanelAtTop(topRef.current), []);
 
     useEffect(() => {
         // Opening the menu only makes an already-open PiP visible again;
@@ -53,20 +58,22 @@ export const Settings = () => {
     const urlButtonStyle = { flex: 1, minWidth: 0, padding: '10px 0' };
 
     return <>
+        <div ref={topRef} style={{ display: 'none' }} />
         <PanelSection>
-            {viewMode == ViewMode.Closed && <>
-                <PanelSectionRow>
-                    <ButtonItem
-                        bottomSeparator="none"
-                        layout="below"
-                        onClick={() => setGlobalState(state => ({
-                            ...state,
-                            viewMode: ViewMode.Picture
-                        }))}>
-                        Open
-                    </ButtonItem>
-                </PanelSectionRow>
-            </>}
+            {/* One row for both, so Close appears where Open was and stays selected */}
+            <PanelSectionRow>
+                <ButtonItem
+                    bottomSeparator="none"
+                    layout="below"
+                    onClick={() => setGlobalState(state => ({
+                        ...state,
+                        viewMode: state.viewMode == ViewMode.Closed
+                            ? ViewMode.Picture
+                            : ViewMode.Closed
+                    }))}>
+                    {viewMode == ViewMode.Closed ? 'Open' : 'Close'}
+                </ButtonItem>
+            </PanelSectionRow>
             {viewMode != ViewMode.Closed && <>
                 <PanelSectionRow>
                     <PipDropdown
@@ -258,19 +265,6 @@ export const Settings = () => {
                         selected={screenSize}
                         options={screenOptions}
                         onChange={screenSize => setGlobalState(state => ({ ...state, screenSize }))} />
-                </PanelSectionRow>
-            </>}
-            {viewMode != ViewMode.Closed && <>
-                <PanelSectionRow>
-                    <ButtonItem
-                        bottomSeparator="none"
-                        layout="below"
-                        onClick={() => setGlobalState(state => ({
-                            ...state,
-                            viewMode: ViewMode.Closed
-                        }))}>
-                        Close
-                    </ButtonItem>
                 </PanelSectionRow>
             </>}
         </PanelSection>

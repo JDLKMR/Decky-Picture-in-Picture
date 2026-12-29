@@ -1,7 +1,7 @@
 {
   "name": "picture-in-picture",
-  "version": "1.1.2",
-  "description": "A plugin for viewing your favorite streams in-game",
+  "version": "1.1.3",
+  "description": "A Decky Loader plugin that can place an adjustable Picture-in-Picture window on your Steam Deck screen for streaming.",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
